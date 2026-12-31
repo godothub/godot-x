@@ -1,0 +1,39 @@
+name: PR title
+
+on:
+  pull_request_target:
+    types: [opened, reopened, edited, ready_for_review]
+
+permissions:
+  pull-requests: write
+
+concurrency:
+  group: pr-title-${{ github.event.number }}
+  cancel-in-progress: true
+
+jobs:
+  prefix:
+    # Skip forks of this repository.
+    if: github.repository_id == '1361004588'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      # Only access PR metadata here. Never check out or run code from the PR.
+      - name: Prefix the title used for squash merges
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.number }}
+        shell: bash
+        run: |
+          pr="repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER"
+          # Read the current title so a queued run won't revert a later edit.
+          title=$(gh api "$pr" --jq 'select(.state == "open") | .title')
+          prefix='[GodotHub]'
+          if [[ -z "$title" || "$title" =~ ^[[:space:]]*"$prefix" ]]; then
+            exit 0
+          fi
+
+          if [[ "$title" != " "* ]]; then
+            title=" $title"
+          fi
+          gh api --method PATCH "$pr" --raw-field "title=$prefix$title" --silent
