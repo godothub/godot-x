@@ -1,5 +1,5 @@
 // Loaded after the complete 4.7.0.8 SDK. The SDK owns startGame(executable,
-// pack), audio and load_pack(). Godot owns the module and filesystem lifecycle.
+// pack) and audio. Godot owns the module, filesystem and pack loading.
 const root = globalThis;
 const sdk = GameGlobal.GODOTSDK;
 const wasm = GameGlobal.WXWebAssembly || root.WXWebAssembly;
@@ -92,6 +92,38 @@ preloader.loadPromise = function (path) {
 			success: (file) => resolve(file.data),
 			fail: reject,
 		});
+	});
+};
+
+// The 4.7 SDK calls its success path even if wx.loadSubpackage failed,
+// and never notifies the game when reading the requested file rejects.
+// Preserve load_pack(name, path, progress, done) and the published SDK on
+// disk. Resolve each request separately, without draining the engine's
+// shared preloader queue. GDScript starts awaiting after this call returns,
+// so even a synchronous failure must be delivered asynchronously.
+sdk.load_pack = function (name, path, progress, done) {
+	const loaded = new Promise((resolve, reject) => {
+		const task = wx.loadSubpackage({ name, success: resolve, fail: reject });
+		if (task && task.onProgressUpdate && progress) {
+			task.onProgressUpdate(progress);
+		}
+	});
+	loaded.then(() => preloader.loadPromise(path)).then((data) => {
+		if (!data || !data.byteLength) {
+			throw new Error('Empty subpackage file: ' + path);
+		}
+		sdk.copy_to_fs(path, data);
+	}).then(() => {
+		if (progress) { progress(100); }
+		if (done) { done(); }
+	}, (error) => {
+		const detail = error && (error.errMsg || error.message) || String(error);
+		const message = 'Failed to load ' + name + ' (' + path + '): ' + detail;
+		if (done) {
+			done(message);
+		} else {
+			console.error(message);
+		}
 	});
 };
 
