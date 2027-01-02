@@ -139,12 +139,17 @@ def check_pair(root, oldroot, template, baseline, audio):
         read(new / "project.private.config.json") == read(old / "project.private.config.json"),
         "Private defaults differ",
     )
+    short_samples = []
     for directory in (oldroot, root):
         log = (directory / "host.log").read_text(encoding="utf8")
         for key in MARKERS:
             check(key in log, (directory, key))
         check(("WX_NATIVE_PLAY native_audio/" in log) == audio, (directory, "native audio route"))
         check("ERROR:" not in log and "SCRIPT ERROR" not in log, (directory, "host errors"))
+        samples = re.findall(r"WX_SHORT_SAMPLE (\d+) (\d+) (\d+)", log)
+        check(len(samples) == 2, (directory, "Expected two short effects", samples))
+        short_samples.append(samples)
+    check(short_samples[0] == short_samples[1], ("Short sample rate, frame count or channels", short_samples))
     for log in ("import.log", "export.log"):
         check("ERROR:" not in (root / log).read_text(encoding="utf8"), (root, log))
     manifests = []
@@ -216,6 +221,7 @@ def check_pair(root, oldroot, template, baseline, audio):
         "main_bytes": len(pck),
         "subpack_bytes": (new / "subpackages/subpack/subpack.bin").stat().st_size,
         "old_main_bytes": (old / "engine/empty-tips.bin").stat().st_size,
+        "short_sample_rate_frames_channels": [int(n) for n in short_samples[1][0]],
         "native_assets": native["assets"],
     }
 

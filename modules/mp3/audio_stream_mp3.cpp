@@ -228,6 +228,15 @@ void AudioStreamMP3::set_data(const Vector<uint8_t> &p_data) {
 	drmp3_uint64 mp3_frames;
 	drmp3_get_mp3_and_pcm_frame_count(mp3d, &mp3_frames, &pcm_frames);
 
+#ifdef WECHAT_ENABLED
+	// The seek-table scan includes encoder delay and padding. Use the
+	// playable frame count for Mini Game sample buffers, loop points and
+	// native-audio thresholds, as in 4.7. Avoid rescanning untagged files.
+	if (mp3d->totalPCMFrameCount != DRMP3_UINT64_MAX) {
+		pcm_frames = drmp3_get_pcm_frame_count(mp3d);
+	}
+#endif
+
 	channels = mp3d->channels;
 	sample_rate = mp3d->sampleRate;
 	length = float(pcm_frames) / (mp3d->sampleRate);

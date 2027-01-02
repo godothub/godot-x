@@ -45,6 +45,24 @@ window.WXWebAssembly = Object.create(nativeWasm, {
 	} },
 });
 const noop = () => {};
+function createWebAudioContext() {
+	const context = new nativeAudio();
+	const create = context.createBufferSource.bind(context);
+	context.createBufferSource = () => {
+		const node = create();
+		const start = node.start.bind(node);
+		node.start = (...args) => {
+			const result = start(...args);
+			const buffer = node.buffer;
+			if (buffer && buffer.duration < 3) {
+				console.log('WX_SHORT_SAMPLE', buffer.sampleRate, buffer.length, buffer.numberOfChannels);
+			}
+			return result;
+		};
+		return node;
+	};
+	return context;
+}
 const info = { platform: 'devtools', windowWidth: 480, windowHeight: 800, screenWidth: 480, screenHeight: 800, pixelRatio: 1, language: 'zh_CN', system: 'iOS 16.0', version: '8.0.50', SDKVersion: '3.7.7' };
 let primary = true;
 let updateReady;
@@ -75,7 +93,7 @@ window.wx = {
 	getStorageInfoSync: () => ({ keys: Array.from(storage.keys()) }),
 	setStorageSync: (k, v) => storage.set(k, v), getStorageSync: k => storage.get(k),
 	clearStorageSync: () => storage.clear(), removeStorageSync: k => storage.delete(k),
-	getOpenDataContext: noop, createWebAudioContext: () => new nativeAudio(),
+	getOpenDataContext: noop, createWebAudioContext,
 	onTouchStart: noop, onTouchMove: noop, onTouchEnd: noop, onTouchCancel: noop, onHide: noop, onShow: noop,
 	onAppShow: noop, onAppHide: noop, onWindowResize: noop,
 	onAudioInterruptionBegin: noop, onAudioInterruptionEnd: noop,
