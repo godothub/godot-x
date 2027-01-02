@@ -30,21 +30,32 @@ if (wx.onWindowResize) {
 }
 // getentropy() is synchronous, whereas the Mini Game API uses callbacks.
 // Preload before WASM starts and never substitute pseudo-random data.
+const reserveSize = 65536;
+const webCrypto = root.crypto && typeof root.crypto.getRandomValues === 'function';
+// In a Mini Game the secure RNG is on UserCryptoManager. Some other
+// compatible hosts only implement the direct wx method.
+const cryptoManager = !webCrypto && typeof wx.getUserCryptoManager === 'function' && wx.getUserCryptoManager();
+const randomSource = cryptoManager && typeof cryptoManager.getRandomValues === 'function' ? cryptoManager : wx;
 let reserve = new Uint8Array(0);
 let pending = null;
 function refill() {
-	if (root.crypto && root.crypto.getRandomValues) {
+	if (webCrypto) {
 		return Promise.resolve();
 	}
-	if (!wx.getRandomValues) {
+	if (!randomSource || typeof randomSource.getRandomValues !== 'function') {
 		// Leave entropy requests unavailable on hosts without a secure source.
 		return Promise.resolve();
 	}
 	if (!pending) {
 		pending = new Promise((resolve, reject) => {
-			wx.getRandomValues({
-				length: 65536,
+			randomSource.getRandomValues({
+				length: reserveSize,
 				success(result) {
+					if (!result || !result.randomValues || result.randomValues.byteLength !== reserveSize) {
+						reject(new Error('Invalid WeChat random buffer.'));
+						return;
+					}
+					reserve.fill(0);
 					reserve = new Uint8Array(result.randomValues);
 					resolve();
 				},
@@ -56,21 +67,21 @@ function refill() {
 }
 
 function fillRandom(view) {
-	if (!wx.getRandomValues) {
+	if (!randomSource || typeof randomSource.getRandomValues !== 'function') {
 		return 58; // WASI ENOTSUP.
 	}
 	if (view.length > reserve.length) {
+		refill().catch(console.error);
 		return 6; // WASI EAGAIN.
 	}
 	view.set(reserve.subarray(0, view.length));
 	reserve.fill(0, 0, view.length);
 	reserve = reserve.subarray(view.length);
-	if (reserve.length < 16384) {
+	if (reserve.length < reserveSize / 4) {
 		refill().catch(console.error);
 	}
 	return 0;
 }
-
 
 sdk.fillRandom = fillRandom;
 const preloader = new Preloader();

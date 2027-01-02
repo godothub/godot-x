@@ -16,6 +16,15 @@ wechatLibrary.godot_js_wechat_present = function () {
 	}
 };
 
+// The Mini Game adapter returns { left, top, width, height }, not a DOMRect.
+// Passing undefined x/y to the Web driver turns every touch into NaN.
+wechatLibrary.$GodotInput.computePosition = function (event, rect) {
+	const canvas = GodotConfig.canvas;
+	const x = event.clientX - (rect.x ?? rect.left ?? 0);
+	const y = event.clientY - (rect.y ?? rect.top ?? 0);
+	return [x * canvas.width / rect.width, y * canvas.height / rect.height];
+};
+
 // JS bridge IDs, booleans and integers still cross the ABI as two 32-bit
 // words when Emscripten is built without BigInt views.
 wechatLibrary.$GodotRuntime.getHeapValue = function (ptr, type) {
@@ -75,38 +84,53 @@ wechatLibrary.$GodotDisplayVK = {
 		GodotDisplayVK.callback = callback;
 	},
 	show: function (text, type) {
-		GodotDisplayVK.hide();
-		let previous = text;
-		function input(event) {
-			if (!event || typeof event.value !== 'string' || event.value === previous) {
+		// LineEdit requests the keyboard on both focus and touch release.
+		// A hide/show pair would deliver the previous keyboard's asynchronous
+		// complete event to the new one, dismissing it on the first tap.
+		const active = GodotDisplayVK.active;
+		if (active) {
+			if (active.text === text && active.type === type) {
 				return;
 			}
-			previous = event.value;
-			const ptr = GodotRuntime.allocString(previous);
+			active.detach();
+		}
+		const session = { text, type, detach };
+		GodotDisplayVK.active = session;
+		function input(event) {
+			if (GodotDisplayVK.active !== session || !event || typeof event.value !== 'string' || event.value === session.text) {
+				return;
+			}
+			session.text = event.value;
+			const ptr = GodotRuntime.allocString(session.text);
 			try {
-				GodotDisplayVK.callback(ptr, Array.from(previous).length);
+				GodotDisplayVK.callback(ptr, Array.from(session.text).length);
 			} finally {
 				GodotRuntime.free(ptr);
 			}
 		}
 		function finish(event) {
 			input(event);
-			GodotDisplayVK.hide();
+			if (GodotDisplayVK.active === session) {
+				GodotDisplayVK.hide();
+			}
 		}
-		GodotDisplayVK.detach = function () {
+		function detach() {
+			if (GodotDisplayVK.active !== session) {
+				return;
+			}
+			GodotDisplayVK.active = null;
 			wx.offKeyboardInput(input);
 			wx.offKeyboardConfirm(finish);
 			wx.offKeyboardComplete(finish);
-		};
+		}
 		wx.onKeyboardInput(input);
 		wx.onKeyboardConfirm(finish);
 		wx.onKeyboardComplete(finish);
-		wx.showKeyboard({ defaultValue: text, maxLength: -1, multiple: type === 1, confirmType: 'done' });
+		wx.showKeyboard({ defaultValue: text, maxLength: -1, multiple: type === 1, confirmType: 'done', fail: detach });
 	},
 	hide: function () {
-		if (GodotDisplayVK.detach) {
-			GodotDisplayVK.detach();
-			GodotDisplayVK.detach = null;
+		if (GodotDisplayVK.active) {
+			GodotDisplayVK.active.detach();
 			wx.hideKeyboard({});
 		}
 	},

@@ -335,7 +335,20 @@ Error EditorExportPlatformWeChat::_export_game(const Ref<EditorExportPreset> &p_
 		RETURN_IF_ERROR(read_config(dir.path_join(name), project));
 		Dictionary custom;
 		RETURN_IF_ERROR(read_config(p_dir.path_join(name), custom));
+		Dictionary settings = project.get("setting", Dictionary());
+		if (custom.has("setting")) {
+			ERR_FAIL_COND_V(custom["setting"].get_type() != Variant::DICTIONARY, ERR_INVALID_DATA);
+			settings.merge(custom["setting"], true);
+		}
 		project.merge(custom, true);
+		// DevTools' ES5 transform inserts SWC/Babel helpers that the engine
+		// subpackage cannot resolve. Also migrate re-exports and private overrides.
+		for (const String &option : { "es6", "enhance" }) {
+			if (name == "project.config.json" || settings.has(option)) {
+				settings[option] = false;
+			}
+		}
+		project["setting"] = settings;
 		if (name == "project.private.config.json" && project.has("compileType")) {
 			project["compileType"] = "game";
 		}

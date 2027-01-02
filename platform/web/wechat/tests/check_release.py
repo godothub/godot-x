@@ -129,8 +129,12 @@ def check_pair(root, oldroot, template, baseline, audio):
         "Expected a Mini Game tourist project",
     )
     check(read(new / "project.private.config.json").get("compileType", "game") == "game", "Private project override")
-    for field in ("compileType", "setting", "libVersion", "appid", "packOptions"):
-        check(settings[field] == read(old / "project.config.json")[field], field)
+    legacy_settings = read(old / "project.config.json")
+    for field in ("compileType", "libVersion", "appid", "packOptions"):
+        check(settings[field] == legacy_settings[field], field)
+    # Stable 2.01.2510290 injects unresolvable helpers when converting
+    # engine/godot.js to ES5. All other compiler options must match the TPZ.
+    check(settings["setting"] == dict(legacy_settings["setting"], es6=False, enhance=False), "DevTools settings")
     check(
         read(new / "project.private.config.json") == read(old / "project.private.config.json"),
         "Private defaults differ",

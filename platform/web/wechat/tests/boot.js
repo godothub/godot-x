@@ -40,12 +40,18 @@ const manager = {
 	},
 	unlinkSync(name) { store.delete(name); },
 };
+let randomRequests = 0;
+const userCryptoManager = {
+	getRandomValues({ length, success }) {
+		assert.equal(this, userCryptoManager);
+		randomRequests++;
+		setImmediate(() => success({ randomValues: randomFillSync(new Uint8Array(length)).buffer }));
+	},
+};
 global.wx = {
 	env: { USER_DATA_PATH: 'wxfile://usr' },
 	createCanvas: () => ({}),
-	getRandomValues({ length, success }) {
-		success({ randomValues: randomFillSync(new Uint8Array(length)).buffer });
-	},
+	getUserCryptoManager: () => userCryptoManager,
 	getSystemInfoSync: () => ({
 		windowWidth: 320, windowHeight: 480, screenWidth: 320, screenHeight: 480, pixelRatio: 1, language: 'en',
 	}),
@@ -57,6 +63,7 @@ global.wx = {
 	onShow() {},
 	onHide() {},
 	exitMiniProgram() {
+		assert(randomRequests > 0);
 		const file = GameGlobal.GODOTSDK.getWxPath('user://renamed.txt');
 		assert.equal(GameGlobal.GODOTSDK.getGodotPath(file), 'user://renamed.txt');
 		assert.equal(Buffer.from(store.get(file)).toString(), 'Hello from Godot!');

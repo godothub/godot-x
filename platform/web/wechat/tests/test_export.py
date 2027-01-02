@@ -101,6 +101,7 @@ def check_export(root, editor, variant):
     assert game["subpackages"] == [{"name": "engine", "root": "engine/"}]
     settings = json.loads(read("project.config.json"))
     assert settings["compileType"] == "game" and settings["isGameTourist"] is True
+    assert settings["setting"]["es6"] is False and settings["setting"]["enhance"] is False
     assert not (output / "app.json").exists()
     assert settings["appid"] == "touristappid" and settings["projectname"] == "离线小游戏"
     with ZipFile(editor.parent / f"wechat_{variant}.zip") as template:
@@ -122,11 +123,15 @@ def check_export(root, editor, variant):
         (output / path).write_text(read(path) + "\n// Keep custom script\n", encoding="utf-8")
     game["custom"] = True
     settings["setting"]["urlCheck"] = False
+    settings["setting"]["customOption"] = "keep"
     (output / "game.json").write_text(json.dumps(game), encoding="utf-8")
-    (output / "project.config.json").write_text(json.dumps(settings), encoding="utf-8")
+    legacy = dict(settings, setting={"es6": True, "enhance": True, "urlCheck": False, "customOption": "keep"})
+    (output / "project.config.json").write_text(json.dumps(legacy), encoding="utf-8")
     private = json.loads(read("project.private.config.json"))
     private.update(compileType="miniprogram", custom=True)
+    private["setting"].update(es6=True, enhance=True)
     (output / "project.private.config.json").write_text(json.dumps(private), encoding="utf-8")
+    private["setting"].update(es6=False, enhance=False)
     # Change from tourist mode to a dummy offline AppID. A private Mini
     # Program override must not change the product selected in the editor.
     app_id = "wx0000000000000000"
