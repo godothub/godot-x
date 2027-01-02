@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="EditorExportPlatformWeChat" inherits="EditorExportPlatform" api_type="editor" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Exports a WeChat Mini Game project using a local Godot-X WebAssembly template.
+	</brief_description>
+	<description>
+		Add the [code]小游戏[/code] preset to export a project for WeChat Developer Tools. The export path selects the output folder. The main pack is always written to [code]engine/empty-tips.bin[/code] inside that folder.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="custom_template/debug" type="String" setter="" getter="">
+			Local debug ZIP. If empty, looks for [code]wechat_debug.zip[/code] beside the editor and in the versioned export templates directory.
+		</member>
+		<member name="custom_template/release" type="String" setter="" getter="">
+			Local release ZIP. If empty, looks for [code]wechat_release.zip[/code] in the same locations as the debug template.
+		</member>
+		<member name="subpack/enabled" type="bool" setter="" getter="">
+			Split exported resources according to [code]res://subpacks/subpack_profile.tres[/code] or the existing subpack manifest. The runtime manifest is regenerated inside the main pack and in the output folder.
+		</member>
+		<member name="subpack/wechat_ffmpeg_path" type="String" setter="" getter="">
+			Local FFmpeg executable for converting long Ogg streams to native MP3 audio.
+		</member>
+		<member name="subpack/wechat_native_audio_enabled" type="bool" setter="" getter="">
+			Export long audio files separately with a native audio manifest. Their resource references are preserved in the pack.
+		</member>
+		<member name="subpack/wechat_native_audio_min_duration_seconds" type="float" setter="" getter="">
+			Minimum duration in seconds for packaging a stream outside the resource pack.
+		</member>
+		<member name="微信小游戏/小游戏项目名" type="String" setter="" getter="">
+			Project name displayed by WeChat Developer Tools.
+		</member>
+		<member name="微信小游戏/游戏_AppID" type="String" setter="" getter="">
+			Application ID written to [code]project.config.json[/code].
+		</member>
+		<member name="微信小游戏/游戏方向" type="String" setter="" getter="">
+			Device orientation, either [code]portrait[/code] or [code]landscape[/code].
+		</member>
+		<member name="资源信息/启动封面logo" type="String" setter="" getter="">
+			Optional PNG or JPEG logo on the loading screen.
+		</member>
+		<member name="资源信息/启动封面背景图" type="String" setter="" getter="">
+			Optional PNG or JPEG background on the loading screen.
+		</member>
+		<member name="音频设置/原生音频缓存上限（MiB）" type="int" setter="" getter="">
+			Maximum size of the native audio file cache in MiB.
+		</member>
+		<member name="音频设置/长音频原生播放阈值（秒）" type="float" setter="" getter="">
+			Minimum length in seconds for native sample playback using InnerAudioContext.
+		</member>
+	</members>
+</class>

@@ -61,6 +61,9 @@ def get_opts():
             "Use Emscripten PROXY_TO_PTHREAD option to run the main application code to a separate thread",
             False,
         ),
+        BoolVariable("wechat", "Build a local WeChat Mini Game export template", False),
+        ("wx_glx_lib", "Local WeChat EmscriptenGLX archive (required for WeChat)", ""),
+        ("wechat_reference", "Local 4.7.0.8 WeChat release shell (.tpz)", ""),
         BoolVariable("wasm_simd", "Use WebAssembly SIMD to improve CPU performance", True),
     ]
 
@@ -68,6 +71,7 @@ def get_opts():
 def get_doc_classes():
     return [
         "EditorExportPlatformWeb",
+        "EditorExportPlatformWeChat",
     ]
 
 
@@ -125,6 +129,14 @@ def configure(env: "SConsEnvironment"):
 
     env["EXPORTED_FUNCTIONS"] = ["_main"]
     env["EXPORTED_RUNTIME_METHODS"] = []
+
+    if env["wx_glx_lib"] and not env["wechat"]:
+        print_error("wx_glx_lib requires wechat=yes.")
+        sys.exit(255)
+    if env["wechat"]:
+        from wechat_builders import configure_wechat
+
+        configure_wechat(env)
 
     # Validate arch.
     supported_arches = ["wasm32"]
@@ -246,7 +258,8 @@ def configure(env: "SConsEnvironment"):
         # This setting just makes WebGL 2 APIs available, it does NOT disable WebGL 1.
         env.Append(LINKFLAGS=["-sMAX_WEBGL_VERSION=2"])
         # Allow use to take control of swapping WebGL buffers.
-        env.Append(LINKFLAGS=["-sOFFSCREEN_FRAMEBUFFER=1"])
+        if not env["wx_glx_lib"]:
+            env.Append(LINKFLAGS=["-sOFFSCREEN_FRAMEBUFFER=1"])
         # Disables the use of *glGetProcAddress() which is inefficient.
         # See https://emscripten.org/docs/tools_reference/settings_reference.html#gl-enable-get-proc-address
         env.Append(LINKFLAGS=["-sGL_ENABLE_GET_PROC_ADDRESS=0"])
@@ -297,9 +310,10 @@ def configure(env: "SConsEnvironment"):
     # Reduce code size by generating less support code (e.g. skip NodeJS support).
     env.Append(LINKFLAGS=["-sENVIRONMENT=web,worker"])
 
-    # Force long jump mode to 'wasm'
-    env.Append(CCFLAGS=["-sSUPPORT_LONGJMP='wasm'"])
-    env.Append(LINKFLAGS=["-sSUPPORT_LONGJMP='wasm'"])
+    # The optional GLX library uses JS-based exceptions.
+    longjmp = "emscripten" if env["wx_glx_lib"] else "wasm"
+    env.Append(CCFLAGS=[f"-sSUPPORT_LONGJMP='{longjmp}'"])
+    env.Append(LINKFLAGS=[f"-sSUPPORT_LONGJMP='{longjmp}'"])
 
     # Allow increasing memory buffer size during runtime. This is efficient
     # when using WebAssembly (in comparison to asm.js) and works well for
@@ -315,6 +329,10 @@ def configure(env: "SConsEnvironment"):
         "HEAPF32",
         "HEAPF64",
     ]
+    if env["wechat"]:
+        # There are no BigInt views when targeting the Mini Game wasm32 ABI.
+        heap_arrays.remove("HEAP64")
+        heap_arrays.remove("HEAPU64")
     env["EXPORTED_RUNTIME_METHODS"] += ["callMain", "cwrap"] + heap_arrays
     env["EXPORTED_FUNCTIONS"] += ["_malloc", "_free"]
 

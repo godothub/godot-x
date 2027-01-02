@@ -31,13 +31,33 @@
 #include "export.h"
 
 #include "export_plugin.h"
+#include "wechat_export_plugin.h"
 
 #include "core/object/class_db.h"
 #include "editor/export/editor_export.h"
+#include "editor/export/editor_export_plugin.h"
 #include "editor/settings/editor_settings.h"
+
+// These editor resources use the original add-on's GDExtension classes.
+// Read their profile as data and skip them before text-to-binary conversion.
+class WeChatProfileFilter : public EditorExportPlugin {
+public:
+	String get_name() const override { return "WeChatProfileFilter"; }
+
+	void _export_file(const String &p_path, const String &p_type, const HashSet<String> &p_features) override {
+		if (!Object::cast_to<EditorExportPlatformWeChat>(get_export_platform().ptr())) {
+			return;
+		}
+		if (p_path == "res://subpacks/subpack_profile.tres" || p_path.begins_with("res://addons/godot_subpack/") ||
+				(p_path == "res://subpacks/subpack_manifest.json" && bool(get_export_preset()->get("subpack/enabled")))) {
+			skip();
+		}
+	}
+};
 
 void register_web_exporter_types() {
 	GDREGISTER_VIRTUAL_CLASS(EditorExportPlatformWeb);
+	GDREGISTER_VIRTUAL_CLASS(EditorExportPlatformWeChat);
 }
 
 void register_web_exporter() {
@@ -54,4 +74,11 @@ void register_web_exporter() {
 	Ref<EditorExportPlatformWeb> platform;
 	platform.instantiate();
 	EditorExport::get_singleton()->add_export_platform(platform);
+
+	Ref<EditorExportPlatformWeChat> wechat;
+	wechat.instantiate();
+	EditorExport::get_singleton()->add_export_platform(wechat);
+	Ref<WeChatProfileFilter> filter;
+	filter.instantiate();
+	EditorExport::get_singleton()->add_export_plugin(filter);
 }

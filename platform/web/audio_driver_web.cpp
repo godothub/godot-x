@@ -32,6 +32,10 @@
 
 #include "godot_audio.h"
 
+#ifdef WECHAT_ENABLED
+#include "wechat/wechat_audio.h"
+#endif
+
 #include "core/config/engine.h"
 #include "core/math/math_funcs_binary.h"
 #include "core/object/object.h"
@@ -233,6 +237,13 @@ void AudioDriverWeb::register_sample(const Ref<AudioSample> &p_sample) {
 		} break;
 	}
 
+#ifdef WECHAT_ENABLED
+	const WeChatAudio::Route route = WeChatAudio::register_stream(p_sample, loop_mode, mix_rate);
+	if (route == WeChatAudio::Route::NATIVE) {
+		return;
+	}
+#endif
+
 	double length = p_sample->stream->get_length();
 
 	Vector<AudioFrame> frames;
@@ -252,6 +263,12 @@ void AudioDriverWeb::register_sample(const Ref<AudioSample> &p_sample) {
 		data_ptrw[i] = frames[i].left;
 		data_ptrw[i + frames_total] = frames[i].right;
 	}
+
+#ifdef WECHAT_ENABLED
+	if (route == WeChatAudio::Route::CACHE_PCM && WeChatAudio::register_pcm(p_sample, loop_mode, mix_rate, data)) {
+		return;
+	}
+#endif
 
 	// Adjust loop start/end to match mix rate.
 	const int sample_rate = p_sample->sample_rate;

@@ -70,6 +70,10 @@ void OS_Web::resume_audio() {
 }
 
 void OS_Web::set_main_loop(MainLoop *p_main_loop) {
+#ifdef WECHAT_ENABLED
+	// Project settings (including custom user directories) are available now.
+	godot_js_wechat_set_user_dir(OS::get_user_data_dir().utf8().get_data());
+#endif
 	main_loop = p_main_loop;
 }
 
@@ -186,6 +190,11 @@ bool OS_Web::_check_internal_feature_support(const String &p_feature) {
 #endif
 	}
 
+#ifdef WECHAT_ENABLED
+	if (p_feature == "wechat" || p_feature == "minigame" || p_feature == "wxgame" || p_feature == "wasm") {
+		return true;
+	}
+#endif
 	if (godot_js_os_has_feature(p_feature.utf8().get_data())) {
 		return true;
 	}

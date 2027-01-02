@@ -330,6 +330,8 @@ void GDExtensionManager::load_extensions() {
 		return;
 	}
 
+#ifndef WECHAT_ENABLED
+	// Mini Games cannot load project-side dynamic libraries.
 	Ref<FileAccess> f = FileAccess::open(GDExtension::get_extension_list_config_file(), FileAccess::READ);
 	while (f.is_valid() && !f->eof_reached()) {
 		String s = f->get_line().strip_edges();
@@ -338,6 +340,7 @@ void GDExtensionManager::load_extensions() {
 			ERR_CONTINUE_MSG(err == LOAD_STATUS_FAILED, vformat("Error loading extension: '%s'.", s));
 		}
 	}
+#endif
 
 	OS::get_singleton()->load_platform_gdextensions();
 }
