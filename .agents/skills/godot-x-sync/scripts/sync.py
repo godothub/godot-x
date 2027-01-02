@@ -9,6 +9,8 @@ WATCH = (
     "editor/export/",
     "servers/audio/",
     "scene/resources/audio/",
+    "scene/gui/line_edit",
+    "scene/gui/text_edit",
     "servers/rendering/renderer_canvas_cull",
     "drivers/gles3/storage/utilities",
     "core/extension/gdextension_manager",

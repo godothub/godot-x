@@ -36,7 +36,28 @@ func _run_export_probe() -> void:
 """
 
 
-def prepare(project, root, legacy, audio=False, keep_manifest=False):
+def prepare_retry_fixture(target):
+    # Send two invalid requests through the real SDK before retrying the
+    # original one. Do not fake wx responses or change the callback logic.
+    path = target / "addons/godot_subpack_runtime/subpack_runtime.gd"
+    text = path.read_text(encoding="utf8")
+    signature = "func _ensure_wechat_subpackage_pack(pack_name: String) -> String:"
+    call = "\tsdk.load_pack(package_name, js_pack_path, progress_callback, done_callback)"
+    if text.count(signature) != 1 or text.count(call) != 1:
+        raise ValueError("Unexpected subpack runtime in the fixture")
+    text = text.replace(signature, "var _parity_attempt := 0\n\n\n" + signature)
+    attempts = """\t_parity_attempt += 1
+	if _parity_attempt == 1:
+		package_name = "parity_missing"
+		js_pack_path = "/subpackages/parity_missing/parity_missing.bin"
+	elif _parity_attempt == 2:
+		js_pack_path = "/subpackages/subpack/parity_missing.bin"
+	print("PARITY_ATTEMPT ", _parity_attempt)
+"""
+    path.write_text(text.replace(call, attempts + call).rstrip() + "\n", encoding="utf8", newline="\n")
+
+
+def prepare(project, root, legacy, audio=False, keep_manifest=False, scene_probe=True, retry_probe=False):
     target = root / "project"
     if target.exists():
         raise ValueError("Use a new output folder for each comparison")
@@ -68,18 +89,21 @@ def prepare(project, root, legacy, audio=False, keep_manifest=False):
         + text[b:]
     )
     settings.write_text(text, encoding="utf8")
-    src = target / "main.gd"
-    body = src.read_text(encoding="utf8")
-    assert "setting.save()" in body
-    src.write_text(body.replace("setting.save()", "setting.save()" + PROBE, 1) + METHOD, encoding="utf8")
-    scene = target / "subpack/second.gd"
-    script = scene.read_text(encoding="utf8")
-    if "func _ready()" in script:
-        line = next(line for line in script.splitlines() if line.startswith("func _ready()"))
-        script = script.replace(line, line + '\n\tprint("PARITY_SECOND_SCENE")', 1)
-    else:
-        script += '\nfunc _ready():\n\tprint("PARITY_SECOND_SCENE")\n'
-    scene.write_text(script, encoding="utf8")
+    if scene_probe:
+        src = target / "main.gd"
+        body = src.read_text(encoding="utf8")
+        assert "setting.save()" in body
+        src.write_text(body.replace("setting.save()", "setting.save()" + PROBE, 1) + METHOD, encoding="utf8")
+        scene = target / "subpack/second.gd"
+        script = scene.read_text(encoding="utf8")
+        if "func _ready()" in script:
+            line = next(line for line in script.splitlines() if line.startswith("func _ready()"))
+            script = script.replace(line, line + '\n\tprint("PARITY_SECOND_SCENE")', 1)
+        else:
+            script += '\nfunc _ready():\n\tprint("PARITY_SECOND_SCENE")\n'
+        scene.write_text(script, encoding="utf8")
+    if retry_probe:
+        prepare_retry_fixture(target)
     preset = target / "export_presets.cfg"
     if legacy:
         lines = preset.read_text(encoding="utf8").splitlines()
@@ -175,6 +199,16 @@ if __name__ == "__main__":
     parser.add_argument("--debug", action="store_true")
     parser.add_argument("--keep-manifest", action="store_true")
     parser.add_argument(
+        "--no-scene-probe",
+        action="store_true",
+        help="Leave the original GDScript untouched for a separate manual DevTools run",
+    )
+    parser.add_argument(
+        "--retry-probe",
+        action="store_true",
+        help="First request an unknown subpackage and a missing file, then retry the valid pair in DevTools",
+    )
+    parser.add_argument(
         "--matrix",
         action="store_true",
         help="Run both audio settings and the specified editor builds, then boot each export",
@@ -183,8 +217,10 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.only == "debug" and not args.matrix:
         parser.error("--only debug requires --matrix")
+    if args.retry_probe and (args.matrix or args.no_scene_probe):
+        parser.error("Use --retry-probe in a separate copy with scene logging")
     if args.matrix:
-        if args.keep_manifest or args.audio or args.debug:
+        if args.keep_manifest or args.audio or args.debug or args.no_scene_probe:
             parser.error("Use --matrix without single-case overrides.")
         for case in ("clean", "audio"):
             for key in ("old", "new", "debug"):
@@ -204,7 +240,15 @@ if __name__ == "__main__":
             if args.only and key != args.only:
                 continue
             root = args.output.resolve() / key
-            prepare(args.project, root, key == "old", args.audio, args.keep_manifest)
+            prepare(
+                args.project,
+                root,
+                key == "old",
+                args.audio,
+                args.keep_manifest,
+                scene_probe=not args.no_scene_probe,
+                retry_probe=args.retry_probe,
+            )
             export(editor.resolve(), root, args.baseline if key == "old" else None, args.debug)
         if not args.only:
             assert (args.output / "old/inputs.json").read_bytes() == (args.output / "new/inputs.json").read_bytes()

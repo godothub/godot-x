@@ -32,7 +32,7 @@ python "$tests/test_audio_packages.py" --project "$env:WX_PROJECT" --output "$en
 if ($LASTEXITCODE) { throw "Audio subpackage comparison failed" }
 ~~~
 
-对照脚本在副本中移除两端相同的历史生成清单，避免 4.7 的旧 JSON 重复入包。保留相同配置源和运行时脚本，给两个场景添加相同、仅测试宿主激活的探针。旧端安装项目自带的编辑器扩展，新端使用内置平台，双方使用游客小游戏配置。不要用 TPZ 自带 PCK 当作重新导出。保留每个样本的 inputs.json、import.log、export.log、host.log、导出目录。另用 `--keep-manifest --only new` 在新目录回归旧清单冲突。
+对照脚本在副本中移除两端相同的历史生成清单，避免 4.7 的旧 JSON 重复入包。保留相同配置源和运行时脚本，给两个场景添加相同的测试代码。仅自动化宿主会调用测试方法。微信实测时由操作员实际点击，第二场景只增加一条就绪日志。另用 `--no-scene-probe` 复跑没有这些改动的工程。旧端安装项目自带的编辑器扩展，新端使用内置平台，双方使用游客小游戏配置。不要用 TPZ 自带 PCK 当作重新导出。保留每个样本的 inputs.json、import.log、export.log、host.log、导出目录。另用 `--keep-manifest --only new` 在新目录回归旧清单冲突。
 
 逐项检查下面的行为。
 
@@ -44,6 +44,8 @@ if ($LASTEXITCODE) { throw "Audio subpackage comparison failed" }
 6. 负向用例至少包括坏 TPZ、缺 GLX、空分包、冲突名称、循环依赖和无效目标路径。对失败用例保留原始输出和修复后结果。
 
 ## 3. 微信开发者工具与真机
+
+按 [小游戏实测步骤](devtools.md) 在桌面工具运行主场景、短音频、前后台与网络、内嵌音频、交错启动、分包失败与重试六轮实测。用 `capture.py` 在临时副本记录真实微信事件和画面，用 `peak_meter.py` 核实进程实际音频输出，再用 `verify.py` 检查两端。控制台无错误、事件序列完整、解码帧数正确、对应帧像素一致、无探针工程也能启动是不同的检查项。保留通过及失败证据。
 
 - 按**小游戏**打开 game.js 和 game.json 所在目录。核对 `compileType=game`，体验用 `touristappid` 时写入 `isGameTourist=true`，正式 AppID 使用 false。检查项目私有配置和 IDE 缓存，确认标题、模拟器实际使用小游戏模式。出现小程序模式、查找 app.json、欢迎页、信任提示、白屏、只有 CLI 打开成功都不能记通过。不要补造 app.json。信任和登录由用户操作。
 - 对相同项目和相同 AppID 条件，记录工具版本、基础库、设备、系统、分包和总体积、首帧、加载器进度、更新处理、中文字体、触摸、键盘、横竖屏和高 DPI。检查音频输出、真实网络响应、后台恢复、重启存档、分包加载失败重试与退出。保留日志、截图或录屏，去掉 AppID、用户目录、账号和令牌。

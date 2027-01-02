@@ -8,6 +8,10 @@ godot --headless --path /path/to/project --export-release WeChat /path/to/wxgame
 
 在微信开发者工具中按**小游戏**导入包含 `game.js` 和 `game.json` 的目录。项目配置写入 `compileType=game`。本地游客预设 `touristappid` 使用 `isGameTourist=true`，正式小游戏 AppID 使用 false。旧窗口若显示“小程序模式”或查找 app.json，检查 AppID 对应的产品类型、项目私有配置和工具内记录，再按小游戏重新导入。不要创建 app.json。运行与提交前还需在目标基础库和真机验收。
 
+导出器会关闭「将 JS 编译成 ES5」，对应 `setting.es6` 和 `setting.enhance`，再次导出也会修正旧值和私有覆盖。部分微信开发者工具版本会在转译时插入引擎分包无法加载的 SWC 或 Babel 依赖。遇到相关报错时，核对实际导入目录和这两个字段。其他自定义编译设置保留。
+
+运行时保留 `GODOTSDK.load_pack(name, path, progress, done)` 接口。微信的下载进度事件原样透传，成功将文件写入虚拟文件系统后再传数字 100 并调用 `done()`。包名、文件读取或写入失败时异步调用一次 `done(message)`，调用方可以重试。发布归档中的 SDK 字节保持不变，错误处理位于 [Engine 适配代码](template/engine/engine.js)。
+
 ## 模板来源
 
 编辑器先读取预设中的 `custom_template/debug` 或 `custom_template/release`，其次读取编辑器旁的 `wechat_debug.zip` 或 `wechat_release.zip`，最后查本机版本模板目录。显式路径无效时导出失败。无需项目编辑器插件、旧版 TPZ、在线更新器或本地 HTTP 服务。使用分包加载脚本的项目仍应保留自己的运行时脚本。
@@ -53,4 +57,4 @@ Get-ChildItem platform/web/wechat/tests/test_*.js | ForEach-Object {
 python platform/web/wechat/tests/test_export.py bin/godot.windows.editor.x86_64.console.exe
 ~~~
 
-再按 [godot-x-sync](../../../.agents/skills/godot-x-sync/SKILL.md) 的 [4.7.0.8 验收标准](../../../.agents/skills/godot-x-sync/references/acceptance.md) 执行同项目 A/B、普通 Web 对照、微信工具和真机测试。启动模板保留 [原始许可](template/LICENSE)。
+再按 [godot-x-sync](../../../.agents/skills/godot-x-sync/SKILL.md) 的 [4.7.0.8 验收标准](../../../.agents/skills/godot-x-sync/references/acceptance.md) 执行同项目 A/B、普通 Web 对照、[微信开发者工具实测](../../../.agents/skills/godot-x-sync/references/devtools.md) 和真机测试。实测用的本地采集器和校验器在 [tests/devtools](tests/devtools)，不打入引擎模板。启动模板保留 [原始许可](template/LICENSE)。
