@@ -2,7 +2,11 @@ const assert = require("assert");
 const fs = require("fs");
 const vm = require("vm");
 
-const loaderPath = process.argv[2] || "platform/web/wechat/template/godot-loader.js";
+const loaderPath = process.argv[2];
+const loader = loaderPath ? fs.readFileSync(loaderPath, "utf8") : require("node:child_process").execFileSync(
+	process.env.PYTHON || "python", ["-c", "import zipfile,sys;sys.stdout.buffer.write(zipfile.ZipFile('bin/wechat_release.zip').read('godot-loader.js'))"],
+	{ encoding: "utf8" }
+);
 
 function create2DContext() {
 	return {
@@ -123,7 +127,7 @@ function createHarness({ disabled = false, supported = true } = {}) {
 	};
 
 	vm.createContext(context);
-	vm.runInContext(fs.readFileSync(loaderPath, "utf8"), context);
+	vm.runInContext(loader, context);
 	new context.GameGlobal.GodotLoader(screenCanvas, {
 		barConfig: {
 			style: {

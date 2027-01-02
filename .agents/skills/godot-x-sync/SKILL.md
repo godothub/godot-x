@@ -23,11 +23,11 @@ description: 同步 godotengine/godot 官方分支到 Godot-X，预检并解决�
 
 - platform/web/SCsub 与 detect.py 负责选择 wechat=yes。普通 Web 编译保留官方线程、SIMD、JS 和 ZIP。核对官方 .github/workflows/web_builds.yml 中的 Emscripten 版本，以及平台配置、构建后缀、导出方法和模板标记。
 - platform/web/wechat/js 在链接期扩展官方库。逐项比对 GodotAudio 的驱动协议和暂停参数、GodotFS 挂载、MEMFS 节点、GodotRuntime 整数、输入回调和 display swap。模板入口要能通过 WXWebAssembly 加载实际的 .wasm.br 文件。不要恢复基于压缩 JS 字符串匹配的发布后补丁。
-- 检查 GDExtension 加载、GLES3 查询和九宫格入口的编译条件。仅有匹配工具链的外部 GLX 库时构建可选路径，标准 WebGL2 保持独立可用。不要提交二进制 SDK。
+- 检查 GDExtension 加载、GLES3 查询和九宫格入口的编译条件。微信模板必须链接经验证的 GLX 库，同时保留标准 WebGL2 回退。不要提交二进制 SDK。
 - 对照 EditorExportPlatform 和 Web 导出器的最新接口，核对注册、通知、错误返回、预设键、debug/release 查找和输出目录。保留已有「小游戏」预设。本地导出不读取远端 Release 或插件缓存。
 
 ## 验收
 
-按 platform/web/wechat/README.md 执行本地构建和验证，分别覆盖普通 Web 与微信模板。运行完整导出测试，确保用本次工作树的编辑器和 ZIP。同步时更新必要的兼容性文档和断言，不通过删除断言来解决失败。缺少真机或匹配的 GLX 时单列未验证项目。
+每次升级先读 [4.7.0.8 验收标准](references/acceptance.md)，执行同一工程两组音频配置的旧版、Release、Debug 对照及独立回归。保留全部模块和旧功能。核对小游戏模式、原始 SDK 与启动资源、GLX 双路径、分包内容、音频占位、手写文件和存档。生成 comparison.json，单列微信开发者工具、iOS 和 Android 证据。缺项不得宣称全量通过。
 
 检查 git diff --name-only --diff-filter=U 为空、git diff --cached --check、git diff --check 以及 git status。仅暂存解决冲突和本次升级的文件。需要落地时保留官方历史的合并提交，向 Godot-X 提交同步 PR 时选择保留提交历史的合并方式。压缩整个上游同步会破坏下次 merge-base。报告两个 SHA、人工决策、验证命令、未验证项和建议 PR 标题。远端操作遵循用户授权。

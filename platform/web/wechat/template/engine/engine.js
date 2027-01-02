@@ -1,0 +1,189 @@
+// Loaded after the complete 4.7.0.8 SDK. The SDK owns startGame(executable,
+// pack), audio and load_pack(). Godot owns the module and filesystem lifecycle.
+const root = globalThis;
+const sdk = GameGlobal.GODOTSDK;
+const wasm = GameGlobal.WXWebAssembly || root.WXWebAssembly;
+if (!wasm || !sdk) {
+	throw new Error('Load godot-sdk.js and WXWebAssembly before godot.js.');
+}
+const webAudio = sdk.audio.WEBAudio;
+if (webAudio && webAudio.audioContext) {
+	// The Mini Game distribution does not load external AudioWorklet scripts.
+	// Use the same SDK context and script processor as the 4.7 runtime.
+	const context = webAudio.audioContext;
+	if (context.audioWorklet) {
+		Object.defineProperty(context, 'audioWorklet', { value: undefined });
+	}
+	window.AudioContext = function () { return context; };
+}
+if (!wasm.RuntimeError) {
+	// Older Mini Game base libraries do not expose WebAssembly.RuntimeError.
+	root.WebAssembly = Object.create(wasm, { RuntimeError: { value: Error } });
+} else {
+	root.WebAssembly = wasm;
+}
+if (!root.performance) {
+	root.performance = { now: GameGlobal.nowPolyfill };
+}
+if (wx.onWindowResize) {
+	wx.onWindowResize(() => { GameGlobal.__godotResizePending = true; });
+}
+// getentropy() is synchronous, whereas the Mini Game API uses callbacks.
+// Preload before WASM starts and never substitute pseudo-random data.
+let reserve = new Uint8Array(0);
+let pending = null;
+function refill() {
+	if (root.crypto && root.crypto.getRandomValues) {
+		return Promise.resolve();
+	}
+	if (!wx.getRandomValues) {
+		// Leave entropy requests unavailable on hosts without a secure source.
+		return Promise.resolve();
+	}
+	if (!pending) {
+		pending = new Promise((resolve, reject) => {
+			wx.getRandomValues({
+				length: 65536,
+				success(result) {
+					reserve = new Uint8Array(result.randomValues);
+					resolve();
+				},
+				fail: reject,
+			});
+		}).finally(() => { pending = null; });
+	}
+	return pending;
+}
+
+function fillRandom(view) {
+	if (!wx.getRandomValues) {
+		return 58; // WASI ENOTSUP.
+	}
+	if (view.length > reserve.length) {
+		return 6; // WASI EAGAIN.
+	}
+	view.set(reserve.subarray(0, view.length));
+	reserve.fill(0, 0, view.length);
+	reserve = reserve.subarray(view.length);
+	if (reserve.length < 16384) {
+		refill().catch(console.error);
+	}
+	return 0;
+}
+
+
+sdk.fillRandom = fillRandom;
+const preloader = new Preloader();
+preloader.loadPromise = function (path) {
+	return new Promise((resolve, reject) => {
+		wx.getFileSystemManager().readFile({
+			filePath: path,
+			success: (file) => resolve(file.data),
+			fail: reject,
+		});
+	});
+};
+
+let executable = '';
+class Engine {
+	constructor(options = {}) {
+		this.config = new InternalConfig(Object.assign({
+			canvas: GameGlobal.canvas,
+			experimentalVK: true,
+			godotPoolSize: 0,
+			onExit: () => wx.exitMiniProgram({}),
+		}, options));
+		this.preloader = preloader;
+		this.rtenv = null;
+		this.initializing = null;
+	}
+
+	static load(path) {
+		executable = path;
+		return refill();
+	}
+
+	static unload() {
+		executable = '';
+	}
+
+	init(path = executable) {
+		if (this.initializing) {
+			return this.initializing;
+		}
+		this.initializing = Engine.load(path).then(() => new Promise((resolve, reject) => {
+			const options = this.config.getModuleConfig(path, null);
+			options.thisProgram = path;
+			options.onAbort = reject;
+			options.instantiateWasm = (imports, receive) => {
+				wasm.instantiate(path + '.wasm.br', imports)
+					.then((result) => receive(result.instance, result.module))
+					.catch(reject);
+				return {};
+			};
+			Godot(options).then(resolve, reject);
+		})).then(async (instance) => {
+			const error = await instance.initFS(this.config.persistentPaths);
+			if (error) {
+				throw error;
+			}
+			this.rtenv = instance;
+			if (this.config.unloadAfterInit) {
+				Engine.unload();
+			}
+		});
+		return this.initializing;
+	}
+
+	preloadFile(file, path) {
+		return this.preloader.preload(file, path);
+	}
+
+	async start(override) {
+		this.config.update(override);
+		await this.init();
+		const config = this.config.getGodotConfig(() => { this.rtenv = null; });
+		this.rtenv.initConfig(config);
+		for (const file of this.preloader.preloadedFiles) {
+			this.copyToFS(file.path, file.buffer);
+		}
+		this.preloader.preloadedFiles.length = 0;
+		this.rtenv.callMain(this.config.args);
+	}
+
+	async startGame(override) {
+		this.config.update(override);
+		const pack = this.config.mainPack || this.config.executable + '.pck';
+		await Promise.all([this.init(this.config.executable), this.preloadFile(pack)]);
+		return this.start({ args: ['--main-pack', pack, ...this.config.args] });
+	}
+
+	copyToFS(path, data) {
+		this.rtenv.copyToFS(path, data);
+	}
+
+	requestQuit() {
+		if (this.rtenv) {
+			this.rtenv.request_quit();
+		}
+	}
+
+	addDebuggerSession(port) {
+		if (this.rtenv) {
+			this.rtenv.add_debugger_session(port);
+		}
+	}
+
+	installServiceWorker() {
+		return Promise.resolve();
+	}
+}
+
+// Testing support by allocating another WebGL context can break the first
+// canvas on WeChat. The loader already chose and created the only context.
+Features.isWebGLAvailable = () => true;
+Features.isFetchAvailable = () => typeof wx.request === 'function';
+Object.assign(Engine, Features);
+Engine.prototype.load = Engine.load;
+Engine.prototype.unload = Engine.unload;
+GameGlobal.Engine = window.Engine = root.Engine = Engine;

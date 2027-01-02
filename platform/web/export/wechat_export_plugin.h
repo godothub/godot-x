@@ -32,10 +32,14 @@
 
 #include "editor/export/editor_export_platform.h"
 
+class WeChatPacks;
+
 class EditorExportPlatformWeChat : public EditorExportPlatform {
 	GDCLASS(EditorExportPlatformWeChat, EditorExportPlatform);
 
 	Ref<Texture2D> logo;
+	WeChatPacks *active_packs = nullptr;
+	static Error _route_file(const Ref<EditorExportPreset> &p_preset, void *p_userdata, const SaveFileInfo &p_info, const Vector<uint8_t> &p_data);
 
 	String _find_template(const Ref<EditorExportPreset> &p_preset, bool p_debug) const;
 	Error _export_game(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_dir, const String &p_template);

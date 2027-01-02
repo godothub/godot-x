@@ -45,6 +45,15 @@ if env["wechat"]:
         web_files.append("wechat/wechat_glx.cpp")
 
 sys_env = env.Clone()
+if env["wechat"]:
+    import os
+
+    if os.name == "nt":
+        # The complete module list and GLX exports exceed cmd.exe's command limit.
+        sys_env["LINKCOM_ORIGINAL"] = sys_env["LINKCOM"]
+        sys_env["LINKCOM"] = "${TEMPFILE('$LINKCOM_ORIGINAL','$LINKCOMSTR')}"
+        sys_env["TEMPFILEARGESCFUNC"] = lambda arg: '"' + str(arg).replace("\\", "/").replace('"', '\\"') + '"'
+
 sys_env.AddJSLibraries([
     "js/libs/library_godot_audio.js",
     "js/libs/library_godot_display.js",

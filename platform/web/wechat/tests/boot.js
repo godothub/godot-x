@@ -22,9 +22,12 @@ global.WXWebAssembly = {
 	},
 };
 
-const store = new Map();
+const db = path.join(root, '../storage.json');
+const store = new Map(fs.existsSync(db) ? JSON.parse(fs.readFileSync(db, 'utf8')).map(([k,v]) => [k, Uint8Array.from(v).buffer]) : []);
 const manager = {
-	statSync: () => [],
+	statSync: (base) => Array.from(store, ([key, data]) => ({
+		path: key.slice(base.length), stats: { size: data.byteLength, isDirectory: () => false },
+	})),
 	readFile({ filePath, success }) {
 		success({ data: new Uint8Array(fs.readFileSync(path.join(root, filePath))).buffer });
 	},
@@ -58,6 +61,7 @@ global.wx = {
 		assert.equal(GameGlobal.GODOTSDK.getGodotPath(file), 'user://renamed.txt');
 		assert.equal(Buffer.from(store.get(file)).toString(), 'Hello from Godot!');
 		assert(!store.has(GameGlobal.GODOTSDK.getWxPath('user://test.txt')));
+		fs.writeFileSync(db, JSON.stringify(Array.from(store, ([key, data]) => [key, Array.from(new Uint8Array(data))])));
 		console.log('WX_EXIT');
 		clearTimeout(timeout);
 	},
@@ -65,20 +69,27 @@ global.wx = {
 
 global.requestAnimationFrame = (callback) => setTimeout(callback, 10);
 global.cancelAnimationFrame = clearTimeout;
-require(path.join(root, 'weapp-adapter'));
-require(path.join(root, 'godot-sdk'));
-const factory = require(path.join(root, 'engine/godot.js'));
-async function headless(options) {
-	const engine = await factory(options);
-	const call = engine.callMain;
-	engine.callMain = (args) => call(['--headless', ...args]);
-	return engine;
+global.window = global;
+global.HTMLCanvasElement = class HTMLCanvasElement { constructor() { this.style = {}; } focus() {} };
+global.canvas = new HTMLCanvasElement();
+global.document = { getElementsByTagName: () => [global.canvas] };
+global.GODOTSDK = { audio: {} };
+global.nowPolyfill = () => performance.now();
+require(path.join(root, 'native-audio-config.js'));
+require(path.join(root, 'native-audio-manifest.js'));
+require(path.join(root, 'engine/godot.js'));
+async function headless() {
+	const engine = new Engine({ canvas, locale: 'en' });
+	global.GODOTSDK.engine = engine;
+	const pack = '/engine/empty-tips.bin';
+	await Promise.all([engine.init('/engine/godot'), engine.preloadFile(pack)]);
+	await engine.start({ args: ['--headless', '--main-pack', pack] });
 }
 const timeout = setTimeout(() => {
 	console.error('Timeout waiting for the exported scene');
 	process.exit(1);
 }, 30000);
-GameGlobal.GODOTSDK.startGame(headless, '/engine/godot', '/engine/demo-pck.bin').catch((error) => {
+headless().catch((error) => {
 	console.error(error);
 	process.exit(1);
 });

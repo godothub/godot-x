@@ -17,8 +17,14 @@ def main():
     parser.add_argument(
         "--web-option", action="append", default=[], metavar="KEY=VALUE", help="Repeat for template options"
     )
+    parser.add_argument("--baseline", type=Path, help="Local minigame4.7.0.8.tpz (build time only)")
+    parser.add_argument("--glx", type=Path, help="Local libemscriptenglx_4.0.10.a (build time only)")
     parser.add_argument("--dry-run", action="store_true", help="Print commands without compiling")
     args = parser.parse_args()
+    if args.baseline:
+        args.web_option.append(f"wechat_reference={args.baseline.resolve().as_posix()}")
+    if args.glx:
+        args.web_option.append(f"wx_glx_lib={args.glx.resolve().as_posix()}")
     common = [sys.executable, "-m", "SCons"]
     if args.jobs is not None:
         if args.jobs < 1:

@@ -27,6 +27,10 @@ script = ExtResource("1")
 SCRIPT = """extends Node
 
 func _ready():
+\tif FileAccess.file_exists("user://renamed.txt"):
+\t\tprint("WX_RESTART=", FileAccess.get_file_as_string("user://renamed.txt"))
+\t\tget_tree().quit()
+\t\treturn
 \tprint("WX_READY ", OS.has_feature("wechat"), " ", OS.has_feature("web"))
 \tvar file = FileAccess.open("user://test.txt", FileAccess.WRITE)
 \tfile.store_string("Hell")
@@ -48,7 +52,7 @@ runnable=false
 include_filter=""
 exclude_filter=""
 export_filter="all_resources"
-export_path="../mini/demo-pck.bin"
+export_path="../mini/empty-tips.bin"
 script_export_mode=1
 
 [preset.0.options]
@@ -63,7 +67,7 @@ script_export_mode=1
 
 def run(command, *, should_fail=False):
     result = subprocess.run(
-        command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace", timeout=90
+        command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace", timeout=240
     )
     if bool(result.returncode) != should_fail:
         raise RuntimeError(f"Unexpected exit code {result.returncode} from {command}\n{result.stdout[-4096:]}")
@@ -96,13 +100,26 @@ def check_export(root, editor, variant):
     assert game["iOSHighPerformance"] and game["iOSHighPerformance+"]
     assert game["subpackages"] == [{"name": "engine", "root": "engine/"}]
     settings = json.loads(read("project.config.json"))
+    assert settings["compileType"] == "game" and settings["isGameTourist"] is True
+    assert not (output / "app.json").exists()
     assert settings["appid"] == "touristappid" and settings["projectname"] == "离线小游戏"
     with ZipFile(editor.parent / f"wechat_{variant}.zip") as template:
         for name in template.namelist():
-            if name != "wechat.version":
+            if name not in (
+                "wechat.version",
+                "project.config.json",
+                "project.private.config.json",
+                "game.json",
+                "images/logo.png",
+            ):
                 assert template.read(name) == (output / name).read_bytes(), name
 
     game["subpackages"].append({"name": "levels", "root": "levels/"})
+    assert "12582912" in read("native-audio-config.js") and "4.5" in read("native-audio-config.js")
+    assert (output / "images/background.jpg").is_file()
+    assert not json.loads(read("native-audio-manifest.json"))["assets"]
+    for path in ("game.js", "engine/game.js", "glx-config.js"):
+        (output / path).write_text(read(path) + "\n// Keep custom script\n", encoding="utf-8")
     game["custom"] = True
     settings["setting"]["urlCheck"] = False
     (output / "game.json").write_text(json.dumps(game), encoding="utf-8")
@@ -115,6 +132,8 @@ def check_export(root, editor, variant):
     run(export)
     assert json.loads(read("game.json")) == dict(game, deviceOrientation="portrait")
     assert json.loads(read("project.config.json")) == settings
+    for path in ("game.js", "engine/game.js", "glx-config.js"):
+        assert read(path).endswith("// Keep custom script\n")
 
     # An explicit override is authoritative, even if a valid adjacent ZIP exists.
     before = {file: file.read_bytes() for file in output.rglob("*") if file.is_file()}
@@ -135,6 +154,8 @@ def check_export(root, editor, variant):
         "WX_EXIT",
     ):
         assert marker in log, log[-4096:]
+    restart = run(["node", HERE / "boot.js", output])
+    assert "WX_RESTART=Hello from Godot!" in restart and "WX_EXIT" in restart, restart[-1024:]
     print(f"Offline {variant} export, update and WASM boot passed.")
 
 

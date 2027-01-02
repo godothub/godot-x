@@ -124,6 +124,13 @@ function wxGLXInitContext(glContext) {
 
 	if (typeof Module.wxContextGlobal === 'undefined') {
 		Module.wxContextGlobal = Object.assign({}, glxContext);
+		// A WebAssembly export cannot be registered directly as a frame callback
+		// on some hosts. Supply a JS function and resolve the live export at call time.
+		if (typeof glxContext.registerAfterDoFrame === 'function') {
+			Module.wxContextGlobal.registerAfterDoFrame = () => {
+				glxContext.registerAfterDoFrame(() => Module._glxCommandBufferFlush());
+			};
+		}
 		wxGLXCallNative('glxInitBufferDataAndGlState', [glxContext.isWebGL2 ? 2 : 1, glxContext.platform]);
 	}
 

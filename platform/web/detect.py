@@ -62,7 +62,8 @@ def get_opts():
             False,
         ),
         BoolVariable("wechat", "Build a local WeChat Mini Game export template", False),
-        ("wx_glx_lib", "Optional EmscriptenGLX archive built for the active WeChat toolchain", ""),
+        ("wx_glx_lib", "Local WeChat EmscriptenGLX archive (required for WeChat)", ""),
+        ("wechat_reference", "Local 4.7.0.8 WeChat release shell (.tpz)", ""),
         BoolVariable("wasm_simd", "Use WebAssembly SIMD to improve CPU performance", True),
     ]
 

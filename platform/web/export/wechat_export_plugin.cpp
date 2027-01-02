@@ -30,6 +30,7 @@
 
 #include "wechat_export_plugin.h"
 
+#include "wechat_packs.h"
 #include "wechat_svg.gen.h"
 
 #include "core/config/project_settings.h"
@@ -60,7 +61,7 @@ struct WeChatTemplate {
 	Ref<FileAccess> file;
 	unzFile zip = nullptr;
 
-	Error open(const String &p_path, bool p_debug, bool &r_glx) {
+	Error open(const String &p_path, bool p_debug) {
 		zlib_filefunc64_def io = zipio_create_io(&file);
 		zip = unzOpen2_64(p_path.utf8().get_data(), &io);
 		if (!zip) {
@@ -69,11 +70,10 @@ struct WeChatTemplate {
 		Vector<uint8_t> data;
 		RETURN_IF_ERROR(read("wechat.version", data, 128));
 		const String version = String::utf8((const char *)data.ptr(), data.size());
-		const String prefix = String("1:" GODOT_VERSION_BRANCH ":") + (p_debug ? "template_debug:" : "template_release:");
-		if (version != prefix + "0" && version != prefix + "1") {
+		const String prefix = String("2:" GODOT_VERSION_BRANCH ":") + (p_debug ? "template_debug:" : "template_release:");
+		if (version != prefix + "glx-4.7.0.8") {
 			return ERR_FILE_UNRECOGNIZED;
 		}
-		r_glx = version.ends_with("1");
 		return OK;
 	}
 
@@ -145,6 +145,45 @@ Error merge_engine_package(Dictionary &r_game) {
 	return OK;
 }
 
+bool is_safe_output(const Ref<DirAccess> &p_dir, const String &p_file) {
+	if (p_file.is_absolute_path() || p_file.contains("\\") || p_file.contains(":") || p_file.simplify_path() != p_file || p_file.begins_with("../")) {
+		return false;
+	}
+	String path;
+	for (const String &part : p_file.split("/")) {
+		if (!part.is_valid_filename() || part == "." || part == "..") {
+			return false;
+		}
+		path = path.path_join(part);
+		if (p_dir->is_link(path)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+bool is_managed_payload(const String &p_path) {
+	if (p_path == "subpacks/subpack_manifest.json") {
+		return true;
+	}
+	const Vector<String> parts = p_path.split("/");
+	if (parts.size() == 3 && parts[0] == "subpackages" && (parts[2] == parts[1] + ".bin" || parts[2] == "game.js")) {
+		return true;
+	}
+	const bool audio = (parts.size() == 2 && parts[0] == "native_audio") || (parts.size() == 4 && parts[0] == "subpackages" && parts[2] == "native_audio");
+	return audio && (p_path.ends_with(".mp3") || p_path.ends_with(".wav")) && p_path.get_file().get_basename().length() == 64 && p_path.get_file().get_basename().is_valid_hex_number(false);
+}
+
+// Migrate only the unmodified scripts from the initial local-template preview.
+bool is_preview_script(const String &p_path, const String &p_hash) {
+	return (p_path == "game.js" && p_hash == "07f85ffed19d25df6f88fb03a94694920dddc031662dbcd6c9e44be1b3657a31") ||
+			(p_path == "game.js" && p_hash == "3d261bdd61a8a8ef4f31e1d5ae330a110bec526ce74e67fb37cf7cf47a0908dd") ||
+			(p_path == "game.js" && p_hash == "64475729d08d2361f1907b5a601f1875e3282eb33d27a68a6146aa3d7c588459") ||
+			(p_path == "engine/game.js" && p_hash == "53dc1b5d995d43e21c2bd798ceba4c4a443f76b422ecdaa9f2ef3af13e8e68a7") ||
+			(p_path == "godot-loader.js" && p_hash == "059ecd3f945e0c30f436814d78e6ae63aa62edd6298aa19158474a867aa97277") ||
+			(p_path == "weapp-adapter.js" && p_hash == "ee6990fe891af870daa96df3c99c938c34560c373b85398b1e0d5cf4077cf400");
+}
+
 } // namespace
 
 void EditorExportPlatformWeChat::initialize() {
@@ -182,6 +221,10 @@ void EditorExportPlatformWeChat::get_export_options(List<ExportOption> *r_option
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, LOGO, PROPERTY_HINT_FILE, "*.png,*.jpg,*.jpeg"), ""));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::FLOAT, AUDIO_SECONDS, PROPERTY_HINT_RANGE, "0,60,0.1,or_greater,suffix:s"), 3.0));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, AUDIO_MIB, PROPERTY_HINT_RANGE, "1,64,1,or_greater,suffix:MiB"), 8));
+	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "subpack/enabled"), FileAccess::exists("res://subpacks/subpack_profile.tres")));
+	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "subpack/wechat_native_audio_enabled"), false));
+	r_options->push_back(ExportOption(PropertyInfo(Variant::FLOAT, "subpack/wechat_native_audio_min_duration_seconds", PROPERTY_HINT_RANGE, "0,60,0.1,or_greater,suffix:s"), 3.0));
+	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "subpack/wechat_ffmpeg_path", PROPERTY_HINT_GLOBAL_FILE), "ffmpeg"));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "custom_template/debug", PROPERTY_HINT_GLOBAL_FILE, "*.zip"), ""));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "custom_template/release", PROPERTY_HINT_GLOBAL_FILE, "*.zip"), ""));
 }
@@ -238,23 +281,42 @@ bool EditorExportPlatformWeChat::has_valid_project_configuration(const Ref<Edito
 	return true;
 }
 
+Error EditorExportPlatformWeChat::_route_file(const Ref<EditorExportPreset> &p_preset, void *p_userdata, const SaveFileInfo &p_info, const Vector<uint8_t> &p_data) {
+	EditorExportPlatformWeChat *platform = Object::cast_to<EditorExportPlatformWeChat>(p_preset->get_platform().ptr());
+	ERR_FAIL_NULL_V(platform, ERR_BUG);
+	WeChatPacks *packs = platform->active_packs;
+	ERR_FAIL_NULL_V(packs, ERR_BUG);
+	SaveFileInfo info = p_info;
+	Vector<uint8_t> data = p_data;
+	bool consumed = false;
+	RETURN_IF_ERROR(packs->route(info, data, consumed));
+	if (consumed) {
+		return OK;
+	}
+	if (info.path == "res://project.binary" && packs->has_manifest()) {
+		SaveFileInfo manifest = info;
+		manifest.path = "res://subpacks/subpack_manifest.json";
+		manifest.source_path = manifest.path;
+		RETURN_IF_ERROR(_save_pack_file(p_preset, p_userdata, manifest, packs->get_manifest()));
+	}
+	return _save_pack_file(p_preset, p_userdata, info, data);
+}
+
 Error EditorExportPlatformWeChat::_export_game(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_dir, const String &p_template) {
 	WeChatTemplate package;
-	bool glx = false;
-	Error err = package.open(p_template, p_debug, glx);
+	Error err = package.open(p_template, p_debug);
 	if (err != OK) {
 		add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), vformat(TTR("Invalid or incompatible WeChat template: \"%s\"."), p_template));
 		return err;
 	}
 
-	// Stage the engine and pack before touching an existing Mini Game project.
 	Ref<DirAccess> staging = DirAccess::create_temp("godot_wechat", false, &err);
 	RETURN_IF_ERROR(err);
 	const String dir = staging->get_current_dir();
 	RETURN_IF_ERROR(staging->make_dir("engine"));
+	RETURN_IF_ERROR(staging->make_dir("images"));
 	Vector<String> files;
-	// Use fixed output paths even for a user-supplied archive.
-	for (const char *name : { "game.js", "weapp-adapter.js", "godot-loader.js", "godot-sdk.js", "engine/game.js", "engine/godot.js", "engine/godot.wasm.br", "godot-runtime-license.txt" }) {
+	for (const String &name : Vector<String>{ U"使用前阅读.md", U"小游戏工程说明.md", "images/background.jpg.import", "images/logo.png.import", "game.js", "weapp-adapter.js", "godot-loader.js", "glx-config.js", "engine/game.js", "engine/godot-sdk.js", "engine/godot.js", "engine/godot.wasm.br", "images/background.jpg", "images/logo.png", "godot-runtime-license.txt", "game.json", "project.config.json", "project.private.config.json", ".eslintrc.js" }) {
 		Vector<uint8_t> data;
 		RETURN_IF_ERROR(package.read(name, data));
 		Ref<FileAccess> file = FileAccess::open(dir.path_join(name), FileAccess::WRITE, &err);
@@ -263,67 +325,114 @@ Error EditorExportPlatformWeChat::_export_game(const Ref<EditorExportPreset> &p_
 		files.push_back(name);
 	}
 
-	Dictionary project;
-	RETURN_IF_ERROR(read_config(p_dir.path_join("project.config.json"), project));
-	project["compileType"] = "game";
-	project["appid"] = String(p_preset->get(String(APP_ID))).strip_edges();
-	project["projectname"] = String(p_preset->get(String(PROJECT_NAME))).strip_edges();
-	if (!project.has("setting")) {
-		Dictionary settings;
-		settings["es6"] = true;
-		settings["minified"] = true;
-		project["setting"] = settings;
+	Dictionary previous;
+	Dictionary managed;
+	RETURN_IF_ERROR(read_config(p_dir.path_join(".godot-x-managed.json"), previous));
+	RETURN_IF_ERROR(read_config(p_dir.path_join(".godot-subpack-managed.json"), managed));
+	const String project_name = String(p_preset->get(String(PROJECT_NAME))).strip_edges();
+	for (const String &name : { "project.config.json", "project.private.config.json" }) {
+		Dictionary project;
+		RETURN_IF_ERROR(read_config(dir.path_join(name), project));
+		Dictionary custom;
+		RETURN_IF_ERROR(read_config(p_dir.path_join(name), custom));
+		project.merge(custom, true);
+		if (name == "project.private.config.json" && project.has("compileType")) {
+			project["compileType"] = "game";
+		}
+		if (name == "project.config.json") {
+			project["compileType"] = "game";
+			project["appid"] = String(p_preset->get(String(APP_ID))).strip_edges();
+			project["isGameTourist"] = project["appid"] == "touristappid";
+		}
+		project["projectname"] = project_name;
+		RETURN_IF_ERROR(write_config(dir.path_join(name), project));
 	}
-	RETURN_IF_ERROR(write_config(dir.path_join("project.config.json"), project));
-	files.push_back("project.config.json");
 
 	Dictionary game;
-	RETURN_IF_ERROR(read_config(p_dir.path_join("game.json"), game));
+	Dictionary custom;
+	RETURN_IF_ERROR(read_config(dir.path_join("game.json"), game));
+	RETURN_IF_ERROR(read_config(p_dir.path_join("game.json"), custom));
+	game.merge(custom, true);
 	game["deviceOrientation"] = p_preset->get(String(ORIENTATION));
-	for (const char *key : { "iOSHighPerformance", "iOSHighPerformance+" }) {
-		if (!game.has(key)) {
-			game[key] = true;
-		}
-	}
 	RETURN_IF_ERROR(merge_engine_package(game));
-	RETURN_IF_ERROR(write_config(dir.path_join("game.json"), game));
-	files.push_back("game.json");
 
 	Dictionary config;
-	config["glx"] = glx;
+	config["glx"] = true;
 	config["audioSeconds"] = MAX(0.0, double(p_preset->get(String(AUDIO_SECONDS))));
 	config["audioBytes"] = CLAMP(int64_t(p_preset->get(String(AUDIO_MIB))), int64_t(1), int64_t(2048)) * 1024 * 1024;
 	for (const String &key : { String(BACKGROUND), String(LOGO) }) {
 		const String source = p_preset->get(key);
 		const String label = key == BACKGROUND ? "background" : "logo";
-		String dest;
+		String dest = key == BACKGROUND ? "images/background.jpg" : "images/logo.png";
 		if (!source.is_empty()) {
-			RETURN_IF_ERROR(staging->make_dir_recursive("images"));
 			dest = "images/" + label + "." + source.get_extension().to_lower();
 			RETURN_IF_ERROR(DirAccess::copy_absolute(source, dir.path_join(dest)));
-			files.push_back(dest);
+			if (!files.has(dest)) {
+				files.push_back(dest);
+			}
 		}
 		config[label] = dest;
 	}
 	RETURN_IF_ERROR(write_config(dir.path_join("game-config.js"), config, true));
 	files.push_back("game-config.js");
 
-	const String pack = "engine/demo-pck.bin";
-	RETURN_IF_ERROR(save_pack(p_preset, p_debug, dir.path_join(pack)));
+	Ref<FileAccess> audio_config = FileAccess::open(dir.path_join("native-audio-config.js"), FileAccess::WRITE, &err);
+	RETURN_IF_ERROR(err);
+	// Limit subpack exports to prepackaged long tracks. Short effects stay on Web Audio.
+	const String threshold = bool(p_preset->get("subpack/enabled")) ? "9007199254740991" : String::num(config["audioSeconds"]);
+	ERR_FAIL_COND_V(!audio_config->store_line("GameGlobal.__godotMinigameNativeAudioMinDurationSeconds = " + threshold + ";"), ERR_FILE_CANT_WRITE);
+	ERR_FAIL_COND_V(!audio_config->store_line("GameGlobal.__godotMinigameNativeAudioCacheLimitBytes = " + itos(config["audioBytes"]) + ";"), ERR_FILE_CANT_WRITE);
+	audio_config.unref();
+	files.push_back("native-audio-config.js");
+
+	const String pack = "engine/empty-tips.bin";
+	WeChatPacks packs;
+	RETURN_IF_ERROR(packs.begin(p_preset, dir, p_preset->get("subpack/wechat_native_audio_min_duration_seconds")));
+	ERR_FAIL_COND_V(active_packs, ERR_BUSY);
+	active_packs = &packs;
+	err = save_pack(p_preset, p_debug, dir.path_join(pack), nullptr, _route_file);
+	active_packs = nullptr;
+	RETURN_IF_ERROR(err);
 	files.push_back(pack);
+	RETURN_IF_ERROR(packs.finish(pack, game, managed.get("subpackages", Array())));
+	files.append_array(packs.files);
+	RETURN_IF_ERROR(write_config(dir.path_join("game.json"), game));
 
 	RETURN_IF_ERROR(DirAccess::make_dir_recursive_absolute(p_dir));
 	Ref<DirAccess> output = DirAccess::open(p_dir, &err);
 	RETURN_IF_ERROR(err);
+	Dictionary owned;
+	Vector<String> publish;
 	for (const String &path : files) {
-		const String parent = path.get_base_dir();
-		ERR_FAIL_COND_V(output->is_link(path) || (!parent.is_empty() && output->is_link(parent)), ERR_FILE_BAD_PATH);
+		ERR_FAIL_COND_V(!is_safe_output(output, path), ERR_FILE_BAD_PATH);
+		const String dest = p_dir.path_join(path);
+		const bool editable = path.ends_with(".md") || path.ends_with(".import") || path == "game.js" || path.ends_with("/game.js") || path == "glx-config.js" || path == ".eslintrc.js" || path == "godot-loader.js" || path == "weapp-adapter.js";
+		if (editable && FileAccess::exists(dest)) {
+			const String current = FileAccess::get_sha256(dest);
+			if (current != String(previous.get(path, "")) && !is_preview_script(path, current)) {
+				continue;
+			}
+		}
+		if (editable || is_managed_payload(path)) {
+			owned[path] = FileAccess::get_sha256(dir.path_join(path));
+		}
+		publish.push_back(path);
 	}
-	for (const String &path : files) {
+	RETURN_IF_ERROR(write_config(dir.path_join(".godot-x-managed.json"), owned));
+	ERR_FAIL_COND_V(!is_safe_output(output, ".godot-x-managed.json"), ERR_FILE_BAD_PATH);
+	publish.push_back(".godot-x-managed.json");
+	for (const String &path : publish) {
 		if (!path.get_base_dir().is_empty()) {
 			RETURN_IF_ERROR(output->make_dir_recursive(path.get_base_dir()));
 		}
 		RETURN_IF_ERROR(DirAccess::copy_absolute(dir.path_join(path), p_dir.path_join(path)));
+	}
+	// Delete only unchanged outputs previously generated by this exporter.
+	for (const Variant &key : previous.keys()) {
+		const String path = key;
+		if (!files.has(path) && is_managed_payload(path) && is_safe_output(output, path) && FileAccess::exists(p_dir.path_join(path)) && FileAccess::get_sha256(p_dir.path_join(path)) == String(previous[path])) {
+			RETURN_IF_ERROR(output->remove(path));
+		}
 	}
 	return OK;
 }
@@ -342,7 +451,7 @@ Error EditorExportPlatformWeChat::export_project(const Ref<EditorExportPreset> &
 	}
 
 	// Legacy .bin presets select the destination folder. The package entry point
-	// always loads engine/demo-pck.bin, regardless of the chosen filename.
+	// always loads engine/empty-tips.bin, regardless of the chosen filename.
 	const String path = p_path.is_relative_path() ? ProjectSettings::get_singleton()->globalize_path("res://").path_join(p_path) : ProjectSettings::get_singleton()->globalize_path(p_path);
 	const String dir = (DirAccess::exists(path) ? path : path.get_base_dir()).simplify_path();
 	if (p_path.is_empty() || FileAccess::exists(dir.path_join("project.godot"))) {
