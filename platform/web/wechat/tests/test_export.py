@@ -124,14 +124,24 @@ def check_export(root, editor, variant):
     settings["setting"]["urlCheck"] = False
     (output / "game.json").write_text(json.dumps(game), encoding="utf-8")
     (output / "project.config.json").write_text(json.dumps(settings), encoding="utf-8")
+    private = json.loads(read("project.private.config.json"))
+    private.update(compileType="miniprogram", custom=True)
+    (output / "project.private.config.json").write_text(json.dumps(private), encoding="utf-8")
+    # Change from tourist mode to a dummy offline AppID. A private Mini
+    # Program override must not change the product selected in the editor.
+    app_id = "wx0000000000000000"
     # Route the second export through a local custom template.
     template_path = (editor.parent / f"wechat_{variant}.zip").as_posix()
     preset.write_text(
-        PRESET.replace("landscape", "portrait") + f'custom_template/{variant}="{template_path}"\n', encoding="utf-8"
+        PRESET.replace("landscape", "portrait").replace("touristappid", app_id)
+        + f'custom_template/{variant}="{template_path}"\n',
+        encoding="utf-8",
     )
     run(export)
     assert json.loads(read("game.json")) == dict(game, deviceOrientation="portrait")
-    assert json.loads(read("project.config.json")) == settings
+    assert json.loads(read("project.config.json")) == dict(settings, appid=app_id, isGameTourist=False)
+    assert json.loads(read("project.private.config.json")) == dict(private, compileType="game")
+    assert not (output / "app.json").exists() and (output / "game.js").is_file()
     for path in ("game.js", "engine/game.js", "glx-config.js"):
         assert read(path).endswith("// Keep custom script\n")
 
