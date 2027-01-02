@@ -31,6 +31,7 @@
 #include "export.h"
 
 #include "export_plugin.h"
+#include "wechat_export_plugin.h"
 
 #include "core/object/class_db.h"
 #include "editor/export/editor_export.h"
@@ -38,6 +39,7 @@
 
 void register_web_exporter_types() {
 	GDREGISTER_VIRTUAL_CLASS(EditorExportPlatformWeb);
+	GDREGISTER_VIRTUAL_CLASS(EditorExportPlatformWeChat);
 }
 
 void register_web_exporter() {
@@ -54,4 +56,8 @@ void register_web_exporter() {
 	Ref<EditorExportPlatformWeb> platform;
 	platform.instantiate();
 	EditorExport::get_singleton()->add_export_platform(platform);
+
+	Ref<EditorExportPlatformWeChat> wechat;
+	wechat.instantiate();
+	EditorExport::get_singleton()->add_export_platform(wechat);
 }

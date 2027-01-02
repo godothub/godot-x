@@ -39,12 +39,17 @@ web_files = [
 if env["target"] == "editor":
     env.add_source_files(web_files, "editor/*.cpp")
 
+if env["wechat"]:
+    web_files.append("wechat/wechat_audio.cpp")
+    if env["wx_glx_lib"]:
+        web_files.append("wechat/wechat_glx.cpp")
+
 sys_env = env.Clone()
 sys_env.AddJSLibraries([
     "js/libs/library_godot_audio.js",
     "js/libs/library_godot_display.js",
     "js/libs/library_godot_emscripten.js",
-    "js/libs/library_godot_fetch.js",
+    "wechat/js/library_godot_fetch.js" if env["wechat"] else "js/libs/library_godot_fetch.js",
     "js/libs/library_godot_webmidi.js",
     "js/libs/library_godot_os.js",
     "js/libs/library_godot_runtime.js",
@@ -58,14 +63,21 @@ sys_env.AddJSExterns([
     "js/libs/library_godot_webgl2.externs.js",
 ])
 
-sys_env.AddJSPost([
-    "js/patches/patch_em_gl.js",
-])
+# Mini Games have no shared heap and may lack the TextDecoder used by this patch.
+if not env["wechat"]:
+    sys_env.AddJSPost(["js/patches/patch_em_gl.js"])
 
 if env["javascript_eval"]:
     sys_env.AddJSLibraries(["js/libs/library_godot_javascript_singleton.js"])
 if env["target"] == "editor":
     sys_env.AddJSLibraries(["js/libs/library_godot_editor_debugger.js"])
+
+if env["wechat"]:
+    # Load overrides last so they extend the current Web libraries at link time.
+    sys_env.AddJSPre(["wechat/js/library_godot_memfs.js"])
+    sys_env.AddJSLibraries(["wechat/js/library_godot_audio.js", "wechat/js/library_godot_wechat.js"])
+    if env["wx_glx_lib"]:
+        sys_env.AddJSPost(["wechat/js/patch_glx.js"])
 
 for lib in sys_env["JS_LIBS"]:
     sys_env.Append(LINKFLAGS=["--js-library", lib.abspath])
@@ -122,6 +134,14 @@ sys_env.Depends(build[0], sys_env["JS_LIBS"])
 sys_env.Depends(build[0], sys_env["JS_PRE"])
 sys_env.Depends(build[0], sys_env["JS_POST"])
 sys_env.Depends(build[0], sys_env["JS_EXTERNS"])
+
+if env["wechat"]:
+    import wechat_builders
+
+    if env["wx_glx_lib"]:
+        sys_env.Depends(build[0], env.File(env["wx_glx_lib"]))
+    wechat_builders.add_template(env, build)
+    Return()
 
 engine = [
     "js/engine/features.js",

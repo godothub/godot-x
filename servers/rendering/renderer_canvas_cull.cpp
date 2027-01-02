@@ -39,6 +39,10 @@
 #include "servers/rendering/rendering_server_globals.h"
 #include "servers/rendering/storage/texture_storage.h"
 
+#ifdef WECHAT_GLX_EXPERIMENTAL
+#include "platform/web/wechat/wechat_glx.h"
+#endif
+
 // Use the same antialiasing feather size as StyleBoxFlat's default
 // (but doubled, as it's specified for both sides here).
 // This value is empirically determined to provide good antialiasing quality
@@ -1708,6 +1712,12 @@ void RendererCanvasCull::canvas_item_add_texture_rect_region(RID p_item, const R
 void RendererCanvasCull::canvas_item_add_nine_patch(RID p_item, const Rect2 &p_rect, const Rect2 &p_source, RID p_texture, const Vector2 &p_topleft, const Vector2 &p_bottomright, RSE::NinePatchAxisMode p_x_axis_mode, RSE::NinePatchAxisMode p_y_axis_mode, bool p_draw_center, const Color &p_modulate) {
 	Item *canvas_item = canvas_item_owner.get_or_null(p_item);
 	ERR_FAIL_NULL(canvas_item);
+
+#ifdef WECHAT_GLX_EXPERIMENTAL
+	if (wechat_draw_nine_patch(*this, p_item, p_rect, p_source, p_texture, p_topleft, p_bottomright, p_x_axis_mode, p_y_axis_mode, p_draw_center, p_modulate)) {
+		return;
+	}
+#endif
 
 	Item::CommandNinePatch *style = canvas_item->alloc_command<Item::CommandNinePatch>();
 	ERR_FAIL_NULL(style);
